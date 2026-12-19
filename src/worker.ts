@@ -14,6 +14,7 @@ const REQUEST_TIMEOUT_MS = 15_000
 let api: OrcaWorkerApi | null = null
 let snapshot: UsageSnapshot | null = null
 let refreshing = false
+let pendingRefresh = false
 let timer: ReturnType<typeof setTimeout> | null = null
 
 function errorMessage(error: unknown): string {
@@ -93,18 +94,38 @@ async function refresh(): Promise<void> {
     })
 
     const fetchImpl = globalThis.fetch as unknown as FetchLike
+    const withSignal = (controller: AbortController): FetchLike => (
+      url,
+      init
+    ) => fetchImpl(url, { ...init, signal: controller.signal })
+    const commandCodeController = new AbortController()
+    const openKodoController = new AbortController()
     const [commandCode, openKodo] = await Promise.all([
       keys.commandCode === null
         ? Promise.resolve(unconfigured('command-code', 'Command Code'))
         : withTimeout(
-            fetchCommandCodeUsage(keys.commandCode, fetchImpl, () => Date.now()),
-            () => timedOut('command-code', 'Command Code')
+            fetchCommandCodeUsage(
+              keys.commandCode,
+              withSignal(commandCodeController),
+              () => Date.now()
+            ),
+            () => {
+              commandCodeController.abort()
+              return timedOut('command-code', 'Command Code')
+            }
           ),
       keys.openKodo === null
         ? Promise.resolve(unconfigured('openkodo', 'OpenKodo'))
         : withTimeout(
-            fetchOpenKodoUsage(keys.openKodo, fetchImpl, () => Date.now()),
-            () => timedOut('openkodo', 'OpenKodo')
+            fetchOpenKodoUsage(
+              keys.openKodo,
+              withSignal(openKodoController),
+              () => Date.now()
+            ),
+            () => {
+              openKodoController.abort()
+              return timedOut('openkodo', 'OpenKodo')
+            }
           )
     ])
 
@@ -120,6 +141,10 @@ async function refresh(): Promise<void> {
     orca.log(`subscription-usage refresh failed: ${errorMessage(error)}`)
   } finally {
     refreshing = false
+    if (pendingRefresh) {
+      pendingRefresh = false
+      void refresh()
+    }
   }
 }
 
@@ -132,17 +157,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   api = orca
   snapshot = null
   refreshing = false
+  pendingRefresh = false
   if (timer !== null) {
     clearTimeout(timer)
     timer = null
   }
 
   orca.panels.handle('usage.get', async () => {
-    if (
-      snapshot === null ||
-      snapshot.providers.some((provider) => !provider.configured)
-    ) {
-      void refresh()
+    if (snapshot === null) {
+      if (!refreshing) void refresh()
+    } else if (snapshot.providers.some((provider) => !provider.configured)) {
+      if (refreshing) pendingRefresh = true
+      else void refresh()
     }
     return snapshot ?? { providers: [], updatedAt: null }
   })
@@ -151,6 +177,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 }
 
 export function deactivate(): void {
+  pendingRefresh = false
   if (timer !== null) {
     clearTimeout(timer)
     timer = null

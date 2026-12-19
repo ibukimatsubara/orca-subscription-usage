@@ -400,3 +400,131 @@ test('reports a provider that does not answer within the request timeout', async
   assert.equal(snapshot.providers[1].error, null)
   assert.equal(fetched.filter((url) => url.includes('/alpha/whoami')).length, 1)
 })
+
+test('runs a queued refresh when a panel asks during an in-flight refresh', async () => {
+  await writeCredentials('cc_test_key', undefined)
+  const f = fixtures()
+  let gate = false
+  let release: () => void = () => undefined
+  const fetched: string[] = []
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (input: unknown) => {
+    const url = String(input)
+    fetched.push(url)
+    if (gate && url === 'https://api.commandcode.ai/alpha/whoami?limits=1') {
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+    }
+    return routeFixture(url, f) ?? json({ message: 'not found' }, 404)
+  }
+  const scheduled: { current: { fn: () => unknown } | null } = { current: null }
+  ;(globalThis as unknown as { setTimeout: unknown }).setTimeout = (
+    fn: (...args: unknown[]) => unknown,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
+    if (ms === 60_000) {
+      scheduled.current = { fn: () => fn(...args) }
+      return 111 as unknown as ReturnType<typeof setTimeout>
+    }
+    return realSetTimeout(fn as never, ms, ...(args as never[]))
+  }
+  ;(globalThis as unknown as { clearTimeout: unknown }).clearTimeout = (id: unknown) => {
+    if (id === 111) return
+    realClearTimeout(id as never)
+  }
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+  workers.push(worker)
+
+  await waitFor(() =>
+    statusUpdates(host).some((update) => update.id === 'command-code' && update.visible === true)
+  )
+  assert.ok(statusUpdates(host).some((update) => update.id === 'openkodo' && update.visible === false))
+  await waitFor(() => scheduled.current !== null)
+
+  gate = true
+  const fetchedBefore = fetched.length
+  scheduled.current!.fn()
+  await waitFor(
+    () =>
+      fetched.length > fetchedBefore &&
+      fetched.at(-1) === 'https://api.commandcode.ai/alpha/whoami?limits=1'
+  )
+
+  await writeCredentials(undefined, 'ok_test_key')
+  await worker.request('usage.get')
+  gate = false
+  release()
+
+  await waitFor(() =>
+    statusUpdates(host).some((update) => update.id === 'openkodo' && update.visible === true)
+  )
+  const snapshot = await worker.request('usage.get')
+  assert.equal(snapshot.providers[0].configured, true)
+  assert.equal(snapshot.providers[1].configured, true)
+  assert.equal(snapshot.providers[1].error, null)
+  assert.equal(
+    fetched.filter((url) => url === 'https://api.openkodo.ai/api/plugin/usage').length,
+    1
+  )
+})
+
+test('aborts the request when its timeout fires', async () => {
+  await writeCredentials('cc_test_key', 'ok_test_key')
+  const f = fixtures()
+  let nextTimer = 6000
+  const pending = new Map<number, () => void>()
+  ;(globalThis as unknown as { setTimeout: unknown }).setTimeout = (
+    fn: (...args: unknown[]) => unknown,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
+    if (ms === 15_000) {
+      const id = nextTimer++
+      pending.set(id, () => fn(...args))
+      return id as unknown as ReturnType<typeof setTimeout>
+    }
+    return realSetTimeout(fn as never, ms, ...(args as never[]))
+  }
+  ;(globalThis as unknown as { clearTimeout: unknown }).clearTimeout = (id: unknown) => {
+    if (typeof id === 'number' && pending.delete(id)) return
+    realClearTimeout(id as never)
+  }
+  let whoamiSignal: AbortSignal | undefined
+  const fetched: string[] = []
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (
+    input: unknown,
+    init?: { signal?: AbortSignal }
+  ) => {
+    const url = String(input)
+    fetched.push(url)
+    if (url === 'https://api.commandcode.ai/alpha/whoami?limits=1') {
+      whoamiSignal = init?.signal
+      return new Promise<FetchResponse>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      })
+    }
+    return routeFixture(url, f) ?? json({ message: 'not found' }, 404)
+  }
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+  workers.push(worker)
+
+  await waitFor(() => pending.size >= 1)
+  for (const fire of [...pending.values()]) fire()
+  await new Promise<void>((resolve) => {
+    realSetTimeout(resolve, 0)
+  })
+  assert.equal(whoamiSignal?.aborted, true)
+  await waitFor(
+    () => statusUpdates(host).filter((update) => update.visible === true).length >= 2
+  )
+  const commandCode = statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)
+  assert.equal(commandCode?.text, 'Command Code: error')
+  assert.equal(fetched.filter((url) => url.includes('/alpha/whoami')).length, 1)
+  assert.ok(!fetched.some((url) => url.includes('/alpha/billing/')))
+  const snapshot = await worker.request('usage.get')
+  assert.equal(snapshot.providers[0].error, 'Command Code request failed: request timed out')
+  assert.equal(snapshot.providers[1].error, null)
+})

@@ -256,3 +256,20 @@ test('reports a response that contains no usage data', async () => {
   assert.deepEqual(usage.windows, [])
   assert.equal(usage.creditsRemainingUsd, null)
 })
+
+test('reports a plan without usage data as invalid', async () => {
+  const { fetchImpl } = routes({
+    [`${BASE}/alpha/whoami`]: () => json(whoamiPersonal),
+    [`${BASE}/alpha/billing/credits`]: () =>
+      json({ credits: {}, windowLimits: { limited: true, fiveHour: null, weekly: null } }),
+    [`${BASE}/alpha/billing/subscriptions`]: () => json(subscriptions)
+  })
+
+  const usage = await fetchCommandCodeUsage('user_test_key', fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.equal(usage.error, 'Command Code returned an invalid response')
+  assert.equal(usage.plan, null)
+  assert.deepEqual(usage.windows, [])
+  assert.equal(usage.creditsRemainingUsd, null)
+})

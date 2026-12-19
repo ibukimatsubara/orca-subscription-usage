@@ -6,7 +6,7 @@ export type FetchResponse = {
 
 export type FetchLike = (
   url: string,
-  init?: { headers?: Record<string, string> }
+  init?: { headers?: Record<string, string>; signal?: AbortSignal }
 ) => Promise<FetchResponse>
 
 export type ProviderId = 'command-code' | 'openkodo'

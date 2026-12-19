@@ -177,7 +177,7 @@ export async function fetchCommandCodeUsage(
   const plan = planName(subscriptionsResult.body)
   const windows = usageWindows(creditsResult.body)
   const credits = creditsRemaining(creditsResult.body)
-  if (plan === null && windows.length === 0 && credits === null) {
+  if (windows.length === 0 && credits === null) {
     return failure(`${PROVIDER_NAME} returned an invalid response`, now)
   }
 
