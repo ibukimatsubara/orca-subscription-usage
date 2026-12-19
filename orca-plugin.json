@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 2,
+  "id": "subscription-usage",
+  "name": "Subscription Usage",
+  "version": "0.1.0",
+  "description": "Show your Command Code and OpenKodo subscription usage in Orca's status bar and a sidebar panel.",
+  "author": {
+    "name": "ibukimatsubara",
+    "url": "https://github.com/ibukimatsubara"
+  },
+  "repository": "https://github.com/ibukimatsubara/orca-subscription-usage",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "usage",
+        "title": "Subscription Usage",
+        "icon": "gauge",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "command-code",
+        "text": "Command Code",
+        "icon": "gauge",
+        "tooltip": "Command Code subscription usage",
+        "alignment": "left"
+      },
+      {
+        "id": "openkodo",
+        "text": "OpenKodo",
+        "icon": "gauge",
+        "tooltip": "OpenKodo subscription usage",
+        "alignment": "left"
+      }
+    ],
+    "settings": [
+      {
+        "key": "commandCodeApiKey",
+        "title": "Command Code API key",
+        "description": "Leave empty to use COMMAND_CODE_API_KEY, ~/.commandcode/auth.json, or a Pi login.",
+        "type": "string",
+        "placeholder": "user_..."
+      },
+      {
+        "key": "openKodoApiKey",
+        "title": "OpenKodo API key",
+        "description": "Leave empty to use OPENKODO_API_KEY, ~/.config/openkodo/config.json, or a Pi login.",
+        "type": "string",
+        "placeholder": "ok_live_..."
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ]
+}
