@@ -41,27 +41,6 @@
         "tooltip": "OpenKodo subscription usage",
         "alignment": "left"
       }
-    ],
-    "settings": [
-      {
-        "key": "commandCodeApiKey",
-        "title": "Command Code API key",
-        "description": "Leave empty to use COMMAND_CODE_API_KEY, ~/.commandcode/auth.json, or a Pi login.",
-        "type": "string",
-        "placeholder": "user_..."
-      },
-      {
-        "key": "openKodoApiKey",
-        "title": "OpenKodo API key",
-        "description": "Leave empty to use OPENKODO_API_KEY, ~/.config/openkodo/config.json, or a Pi login.",
-        "type": "string",
-        "placeholder": "ok_live_..."
-      }
     ]
-  },
-  "capabilities": [
-    {
-      "kind": "settings:own"
-    }
-  ]
+  }
 }
