@@ -270,6 +270,23 @@ test('keeps items hidden without credentials, then shows them after a login appe
   assert.equal(commandCode?.text, '1%')
   assert.equal(fetchedAfter.length, 4)
 
+  await worker.command('subscription-usage.show')
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)?.text,
+    '5h 1% · 7d 0%'
+  )
+  const beforeTick = statusUpdates(host).length
+  scheduled.current!.fn()
+  await waitFor(() => statusUpdates(host).length >= beforeTick + 2)
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)?.text,
+    '5h 1% · 7d 0%'
+  )
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)?.text,
+    '5h 9% · 7d 39% · month 21%'
+  )
+
   await worker.deactivate()
   assert.ok(cleared >= 1)
 })
