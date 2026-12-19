@@ -51,7 +51,7 @@ test('shows 5h and 7d usage with plan, resets and the month window in the toolti
   assert.deepEqual(update, {
     id: 'openkodo',
     visible: true,
-    text: 'OpenKodo 5h 9% · 7d 39%',
+    text: '39%',
     tone: 'neutral',
     tooltip:
       'OpenKodo · Go — 5h 9% (resets in 2h 15m); 7d 39% (resets in 3d 4h); month 21% (resets in 19d)'
@@ -76,7 +76,7 @@ test('shows credits left in the tooltip for Command Code', () => {
   assert.deepEqual(update, {
     id: 'command-code',
     visible: true,
-    text: 'Command Code 5h 1% · 7d 0%',
+    text: '1%',
     tone: 'neutral',
     tooltip:
       'Command Code · GOAT — 5h 1% (resets in 2h); 7d 0% (resets in 3d 4h); $51.79 credits left'
@@ -95,10 +95,10 @@ test('picks the tone from the highest rounded window percentage', () => {
   assert.equal(tone(100), 'danger')
 })
 
-test('falls back to the month window, credits left, or the provider name in the text', () => {
+test('shows the highest used percent, or credits or the name when there are no windows', () => {
   assert.equal(
     statusBarUpdateFor(provider({ windows: [makeWindow('monthly', 21.12)] }), NOW).text,
-    'OpenKodo month 21%'
+    '21%'
   )
   assert.equal(
     statusBarUpdateFor(
@@ -110,18 +110,18 @@ test('falls back to the month window, credits left, or the provider name in the 
       }),
       NOW
     ).text,
-    'Command Code $12.50 left'
+    '$12.50'
   )
   const bare = statusBarUpdateFor(provider({ plan: null }), NOW)
   assert.equal(bare.text, 'OpenKodo')
   assert.equal(bare.tooltip, 'OpenKodo')
   assert.equal(
     statusBarUpdateFor(provider({ windows: [makeWindow('5h', 5)] }), NOW).text,
-    'OpenKodo 5h 5%'
+    '5%'
   )
 })
 
-test('shows an error item with its reason', () => {
+test('shows a compact error item with its reason', () => {
   const update = statusBarUpdateFor(
     provider({ error: 'OpenKodo rejected the API key (HTTP 401)', plan: null }),
     NOW
@@ -130,10 +130,33 @@ test('shows an error item with its reason', () => {
   assert.deepEqual(update, {
     id: 'openkodo',
     visible: true,
-    text: 'OpenKodo: error',
+    text: 'error',
     tone: 'danger',
     tooltip: 'OpenKodo usage error: OpenKodo rejected the API key (HTTP 401)'
   })
+})
+
+test('expands to every window when expanded', () => {
+  const update = statusBarUpdateFor(
+    provider({
+      windows: [
+        makeWindow('5h', 9.38, NOW + 2 * HOUR),
+        makeWindow('weekly', 38.52, NOW + 3 * DAY + 4 * HOUR),
+        makeWindow('monthly', 21.12, NOW + 19 * DAY)
+      ]
+    }),
+    NOW,
+    true
+  )
+
+  assert.equal(update.visible, true)
+  assert.equal(update.text, '5h 9% · 7d 39% · month 21%')
+  assert.equal(update.tone, 'neutral')
+  assert.match(String(update.tooltip), /^OpenKodo · Go — 5h 9% /)
+  assert.equal(
+    statusBarUpdateFor(provider({ creditsRemainingUsd: 12.5 }), NOW, true).text,
+    '$12.50 left'
+  )
 })
 
 test('keeps text and tooltip within the status bar limits', () => {

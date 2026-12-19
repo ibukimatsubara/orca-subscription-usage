@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "subscription-usage",
   "name": "Subscription Usage",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Show your Command Code and OpenKodo subscription usage in Orca's status bar and a sidebar panel.",
   "author": {
     "name": "ibukimatsubara",
@@ -17,6 +17,12 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
+    "commands": [
+      {
+        "id": "subscription-usage.show",
+        "title": "Subscription Usage: Show usage"
+      }
+    ],
     "panels": [
       {
         "id": "usage",
@@ -30,16 +36,18 @@
       {
         "id": "command-code",
         "text": "Command Code",
-        "icon": "gauge",
+        "icon": "terminal",
         "tooltip": "Command Code subscription usage",
-        "alignment": "left"
+        "alignment": "left",
+        "command": "subscription-usage.show"
       },
       {
         "id": "openkodo",
         "text": "OpenKodo",
-        "icon": "gauge",
+        "icon": "bot",
         "tooltip": "OpenKodo subscription usage",
-        "alignment": "left"
+        "alignment": "left",
+        "command": "subscription-usage.show"
       }
     ]
   }

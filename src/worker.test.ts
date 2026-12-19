@@ -158,17 +158,39 @@ test('polls both providers on activation and updates the status bar and panel', 
   const commandCode = statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)
   const openKodo = statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)
   assert.equal(commandCode?.visible, true)
-  assert.equal(commandCode?.text, 'Command Code 5h 1% · 7d 0%')
+  assert.equal(commandCode?.text, '1%')
   assert.equal(commandCode?.tone, 'neutral')
   assert.match(
     String(commandCode?.tooltip),
     /^Command Code · GOAT — 5h 1% \(resets in [^)]+\); 7d 0% \(resets in [^)]+\); \$51\.79 credits left$/
   )
   assert.equal(openKodo?.visible, true)
-  assert.equal(openKodo?.text, 'OpenKodo 5h 9% · 7d 39%')
+  assert.equal(openKodo?.text, '39%')
   assert.match(
     String(openKodo?.tooltip),
     /^OpenKodo · Go — 5h 9% \(resets in [^)]+\); 7d 39% \(resets in [^)]+\); month 21% \(resets in [^)]+\)$/
+  )
+  const summary = await worker.command('subscription-usage.show')
+  assert.match(
+    String(summary),
+    /^Command Code · GOAT — 5h 1% \(resets in [^)]+\); 7d 0% \(resets in [^)]+\); \$51\.79 credits left\nOpenKodo · Go — 5h 9% \(resets in [^)]+\); 7d 39% \(resets in [^)]+\); month 21% \(resets in [^)]+\)$/
+  )
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)?.text,
+    '5h 1% · 7d 0%'
+  )
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)?.text,
+    '5h 9% · 7d 39% · month 21%'
+  )
+  await worker.command('subscription-usage.show')
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)?.text,
+    '1%'
+  )
+  assert.equal(
+    statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)?.text,
+    '39%'
   )
 
   const snapshot = await worker.request('usage.get')
@@ -226,6 +248,12 @@ test('keeps items hidden without credentials, then shows them after a login appe
     visible: false
   })
   assert.equal(fetchedBefore.length, 0)
+  const beforeSummary = statusUpdates(host).length
+  assert.equal(
+    await worker.command('subscription-usage.show'),
+    'Command Code: no API key found\nOpenKodo: no API key found'
+  )
+  assert.equal(statusUpdates(host).length, beforeSummary)
   await waitFor(() => scheduled.current !== null)
   assert.equal(scheduled.current?.ms, 60_000)
 
@@ -239,7 +267,7 @@ test('keeps items hidden without credentials, then shows them after a login appe
     .filter((update) => update.id === 'command-code')
     .at(-1)
   assert.equal(commandCode?.visible, true)
-  assert.equal(commandCode?.text, 'Command Code 5h 1% · 7d 0%')
+  assert.equal(commandCode?.text, '1%')
   assert.equal(fetchedAfter.length, 4)
 
   await worker.deactivate()
@@ -266,13 +294,18 @@ test('reports one provider failure without hiding the other provider', async () 
   assert.deepEqual(commandCode, {
     id: 'command-code',
     visible: true,
-    text: 'Command Code: error',
+    text: 'error',
     tone: 'danger',
     tooltip: 'Command Code usage error: Command Code rejected the API key (HTTP 401)'
   })
   const openKodo = statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)
   assert.equal(openKodo?.visible, true)
-  assert.equal(openKodo?.text, 'OpenKodo 5h 9% · 7d 39%')
+  assert.equal(openKodo?.text, '39%')
+  const summary = await worker.command('subscription-usage.show')
+  assert.match(
+    String(summary),
+    /^Command Code usage error: Command Code rejected the API key \(HTTP 401\)\nOpenKodo · Go — /
+  )
 
   const snapshot = await worker.request('usage.get')
   assert.equal(snapshot.providers[0].error, 'Command Code rejected the API key (HTTP 401)')
@@ -312,6 +345,10 @@ test('does not wait for the network on activation and answers an empty snapshot 
   ])
   assert.deepEqual(early, { providers: [], updatedAt: null })
   assert.equal(statusUpdates(host).length, 0)
+  assert.equal(
+    await worker.command('subscription-usage.show'),
+    'Subscription usage is still loading.'
+  )
 
   release()
   await waitFor(() => statusUpdates(host).length >= 2)
@@ -386,7 +423,7 @@ test('reports a provider that does not answer within the request timeout', async
   )
   const commandCode = statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)
   assert.equal(commandCode?.visible, true)
-  assert.equal(commandCode?.text, 'Command Code: error')
+  assert.equal(commandCode?.text, 'error')
   assert.equal(commandCode?.tone, 'danger')
   assert.equal(
     commandCode?.tooltip,
@@ -394,7 +431,7 @@ test('reports a provider that does not answer within the request timeout', async
   )
   const openKodo = statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)
   assert.equal(openKodo?.visible, true)
-  assert.equal(openKodo?.text, 'OpenKodo 5h 9% · 7d 39%')
+  assert.equal(openKodo?.text, '39%')
   const snapshot = await worker.request('usage.get')
   assert.equal(snapshot.providers[0].error, 'Command Code request failed: request timed out')
   assert.equal(snapshot.providers[1].error, null)
@@ -521,7 +558,7 @@ test('aborts the request when its timeout fires', async () => {
     () => statusUpdates(host).filter((update) => update.visible === true).length >= 2
   )
   const commandCode = statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)
-  assert.equal(commandCode?.text, 'Command Code: error')
+  assert.equal(commandCode?.text, 'error')
   assert.equal(fetched.filter((url) => url.includes('/alpha/whoami')).length, 1)
   assert.ok(!fetched.some((url) => url.includes('/alpha/billing/')))
   const snapshot = await worker.request('usage.get')

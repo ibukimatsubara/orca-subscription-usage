@@ -16,6 +16,7 @@ let snapshot: UsageSnapshot | null = null
 let refreshing = false
 let pendingRefresh = false
 let timer: ReturnType<typeof setTimeout> | null = null
+let expanded = false
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -134,7 +135,7 @@ async function refresh(): Promise<void> {
     for (const provider of snapshot.providers) {
       await orca.host.call(
         'statusBar.update',
-        statusBarUpdateFor(provider, Date.now())
+        statusBarUpdateFor(provider, Date.now(), expanded)
       )
     }
   } catch (error) {
@@ -148,6 +149,19 @@ async function refresh(): Promise<void> {
   }
 }
 
+function commandSummary(): string {
+  if (snapshot === null) return 'Subscription usage is still loading.'
+  const now = Date.now()
+  return snapshot.providers
+    .map((provider) => {
+      const tooltip = statusBarUpdateFor(provider, now).tooltip
+      return typeof tooltip === 'string'
+        ? tooltip
+        : `${provider.name}: no API key found`
+    })
+    .join('\n')
+}
+
 function tick(): void {
   void refresh()
   timer = setTimeout(tick, POLL_MS)
@@ -156,12 +170,32 @@ function tick(): void {
 export default function activate(orca: OrcaWorkerApi): void {
   api = orca
   snapshot = null
+  expanded = false
   refreshing = false
   pendingRefresh = false
   if (timer !== null) {
     clearTimeout(timer)
     timer = null
   }
+
+  orca.commands.register('subscription-usage.show', async () => {
+    const current = snapshot
+    if (
+      current !== null &&
+      current.providers.some((provider) => provider.configured)
+    ) {
+      expanded = !expanded
+      const now = Date.now()
+      for (const provider of current.providers) {
+        if (!provider.configured) continue
+        await orca.host.call(
+          'statusBar.update',
+          statusBarUpdateFor(provider, now, expanded)
+        )
+      }
+    }
+    return commandSummary()
+  })
 
   orca.panels.handle('usage.get', async () => {
     if (snapshot === null) {

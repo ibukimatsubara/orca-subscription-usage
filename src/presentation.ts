@@ -49,32 +49,37 @@ export function formatResetsAt(now: number, resetsAt: number): string {
   return hours > 0 ? `resets in ${days}d ${hours}h` : `resets in ${days}d`
 }
 
-function findWindow(
-  usage: ProviderUsage,
-  id: UsageWindow['id']
-): UsageWindow | undefined {
-  return usage.windows.find((window) => window.id === id)
-}
-
-function statusText(usage: ProviderUsage): string {
-  const fiveHour = findWindow(usage, '5h')
-  const weekly = findWindow(usage, 'weekly')
-
-  const parts: string[] = []
-  if (fiveHour !== undefined) parts.push(`5h ${formatPercent(fiveHour.usedPercent)}`)
-  if (weekly !== undefined) parts.push(`7d ${formatPercent(weekly.usedPercent)}`)
-
-  if (parts.length === 0) {
-    const monthly = findWindow(usage, 'monthly')
-    if (monthly !== undefined) {
-      parts.push(`month ${formatPercent(monthly.usedPercent)}`)
-    } else if (usage.creditsRemainingUsd !== null) {
-      parts.push(`${formatUsd(usage.creditsRemainingUsd)} left`)
+function statusText(usage: ProviderUsage, expanded: boolean): string {
+  if (expanded) {
+    if (usage.windows.length > 0) {
+      return truncate(
+        usage.windows
+          .map((window) => `${SHORT_LABELS[window.id]} ${formatPercent(window.usedPercent)}`)
+          .join(' · '),
+        64
+      )
     }
+
+    if (usage.creditsRemainingUsd !== null) {
+      return truncate(`${formatUsd(usage.creditsRemainingUsd)} left`, 64)
+    }
+
+    return truncate(usage.name, 64)
   }
 
-  const text = parts.length > 0 ? `${usage.name} ${parts.join(' · ')}` : usage.name
-  return truncate(text, 64)
+  if (usage.windows.length > 0) {
+    let highest = -Infinity
+    for (const window of usage.windows) {
+      highest = Math.max(highest, window.usedPercent)
+    }
+    return formatPercent(highest)
+  }
+
+  if (usage.creditsRemainingUsd !== null) {
+    return formatUsd(usage.creditsRemainingUsd)
+  }
+
+  return truncate(usage.name, 64)
 }
 
 function statusTone(usage: ProviderUsage): NonNullable<StatusBarUpdate['tone']> {
@@ -110,7 +115,11 @@ function statusTooltip(usage: ProviderUsage, now: number): string {
   return truncate(tooltip, 256)
 }
 
-export function statusBarUpdateFor(usage: ProviderUsage, now: number): StatusBarUpdate {
+export function statusBarUpdateFor(
+  usage: ProviderUsage,
+  now: number,
+  expanded = false
+): StatusBarUpdate {
   if (!usage.configured) {
     return { id: usage.id, visible: false }
   }
@@ -119,7 +128,7 @@ export function statusBarUpdateFor(usage: ProviderUsage, now: number): StatusBar
     return {
       id: usage.id,
       visible: true,
-      text: `${usage.name}: error`,
+      text: 'error',
       tone: 'danger',
       tooltip: truncate(`${usage.name} usage error: ${usage.error}`, 256)
     }
@@ -128,7 +137,7 @@ export function statusBarUpdateFor(usage: ProviderUsage, now: number): StatusBar
   return {
     id: usage.id,
     visible: true,
-    text: statusText(usage),
+    text: statusText(usage, expanded),
     tone: statusTone(usage),
     tooltip: statusTooltip(usage, now)
   }
