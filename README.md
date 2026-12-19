@@ -133,6 +133,7 @@ mkdir -p "$EMPTY/orca"
 cp "${XDG_CONFIG_HOME:-$HOME/.config}/orca/orca-runtime.json" "$EMPTY/orca/"
 env HOME="$EMPTY" USERPROFILE="$EMPTY" XDG_CONFIG_HOME="$EMPTY" \
   orca-ide plugin shot . --scenario configured --out .orca/shots/panel.png
+rm -rf "$EMPTY"
 ```
 
 Live loop: `orca-ide plugin dev load .` (approval is printed on first load; re-run with
