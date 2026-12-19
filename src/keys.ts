@@ -50,7 +50,10 @@ function piEntryKey(auth: unknown, provider: string): string | null {
   const entry = auth[provider]
   if (!isRecord(entry)) return null
   if (entry.type !== 'api_key') return null
-  return nonEmptyString(entry.key)
+  const key = nonEmptyString(entry.key)
+  if (key === null) return null
+  if (key.startsWith('!') || key.includes('$')) return null
+  return key
 }
 
 export async function resolveApiKeys(
@@ -83,7 +86,6 @@ export async function resolveApiKeys(
     )
   }
 
-  const piAuth = readJson(readFile, join(homeDir, '.pi', 'agent', 'auth.json'))
   const [commandCodeJson, openKodoJson] = await Promise.all([
     readJson(readFile, join(homeDir, '.commandcode', 'auth.json')),
     readJson(readFile, openKodoConfigPath)
@@ -92,7 +94,10 @@ export async function resolveApiKeys(
   let commandCode = commandCodeFileKey(commandCodeJson)
   let openKodo = openKodoFileKey(openKodoJson)
   if (commandCode === null || openKodo === null) {
-    const piAuthJson = await piAuth
+    const piAuthJson = await readJson(
+      readFile,
+      join(homeDir, '.pi', 'agent', 'auth.json')
+    )
     if (commandCode === null) {
       commandCode = piEntryKey(piAuthJson, 'command-code')
     }

@@ -22,6 +22,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function redactKey(message: string, apiKey: string): string {
+  if (apiKey.length === 0) return message
+  return message.split(apiKey).join('[redacted]')
+}
+
 async function getJson(
   url: string,
   apiKey: string,
@@ -36,9 +41,10 @@ async function getJson(
       }
     })
   } catch (error) {
+    const message = redactKey(errorMessage(error), apiKey)
     return {
       ok: false,
-      error: `${PROVIDER_NAME} request failed: ${errorMessage(error)}`
+      error: `${PROVIDER_NAME} request failed: ${message}`
     }
   }
 
@@ -63,6 +69,9 @@ async function getJson(
   }
   if (!isRecord(body)) {
     return { ok: false, error: `${PROVIDER_NAME} returned an invalid response` }
+  }
+  if (body.success === false) {
+    return { ok: false, error: `${PROVIDER_NAME} returned an error response` }
   }
   return { ok: true, body }
 }
@@ -115,6 +124,9 @@ export async function fetchOpenKodoUsage(
   addWindow(windows, body.window_5h_used_pct, body.resets_5h_at, '5h', '5-hour')
   addWindow(windows, body.window_7d_used_pct, body.resets_7d_at, 'weekly', 'Weekly')
   addWindow(windows, body.plan_used_pct, body.period_end, 'monthly', 'Month')
+  if (windows.length === 0) {
+    return failure(`${PROVIDER_NAME} returned an invalid response`, now)
+  }
 
   return {
     id: PROVIDER_ID,

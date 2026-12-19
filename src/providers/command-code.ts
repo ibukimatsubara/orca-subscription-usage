@@ -26,6 +26,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function redactKey(message: string, apiKey: string): string {
+  if (apiKey.length === 0) return message
+  return message.split(apiKey).join('[redacted]')
+}
+
 async function getJson(
   url: string,
   apiKey: string,
@@ -40,9 +45,10 @@ async function getJson(
       }
     })
   } catch (error) {
+    const message = redactKey(errorMessage(error), apiKey)
     return {
       ok: false,
-      error: `${PROVIDER_NAME} request failed: ${errorMessage(error)}`
+      error: `${PROVIDER_NAME} request failed: ${message}`
     }
   }
 
@@ -67,6 +73,9 @@ async function getJson(
   }
   if (!isRecord(body)) {
     return { ok: false, error: `${PROVIDER_NAME} returned an invalid response` }
+  }
+  if (body.success === false) {
+    return { ok: false, error: `${PROVIDER_NAME} returned an error response` }
   }
   return { ok: true, body }
 }
@@ -165,14 +174,21 @@ export async function fetchCommandCodeUsage(
   if (!creditsResult.ok) return failure(creditsResult.error, now)
   if (!subscriptionsResult.ok) return failure(subscriptionsResult.error, now)
 
+  const plan = planName(subscriptionsResult.body)
+  const windows = usageWindows(creditsResult.body)
+  const credits = creditsRemaining(creditsResult.body)
+  if (plan === null && windows.length === 0 && credits === null) {
+    return failure(`${PROVIDER_NAME} returned an invalid response`, now)
+  }
+
   return {
     id: PROVIDER_ID,
     name: PROVIDER_NAME,
     configured: true,
     error: null,
-    plan: planName(subscriptionsResult.body),
-    windows: usageWindows(creditsResult.body),
-    creditsRemainingUsd: creditsRemaining(creditsResult.body),
+    plan,
+    windows,
+    creditsRemainingUsd: credits,
     updatedAt: now()
   }
 }

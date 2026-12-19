@@ -210,3 +210,49 @@ test('reports a network failure', async () => {
   assert.equal(usage.configured, true)
   assert.equal(usage.error, 'Command Code request failed: boom')
 })
+
+test('does not expose the API key in a network error message', async () => {
+  const key = 'FAKE_TEST_VALUE\nLEAKME'
+  const fetchImpl: FetchLike = async () => {
+    throw new TypeError(`Headers.append: "Bearer ${key}" is an invalid header value.`)
+  }
+  const usage = await fetchCommandCodeUsage(key, fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.match(String(usage.error), /^Command Code request failed: /)
+  assert.ok(!String(usage.error).includes('LEAKME'))
+  assert.ok(!String(usage.error).includes('FAKE_TEST_VALUE'))
+})
+
+test('reports an explicit API failure response', async () => {
+  const { fetchImpl } = routes({
+    [`${BASE}/alpha/whoami`]: () => json(whoamiPersonal),
+    [`${BASE}/alpha/billing/credits`]: () => json({ success: false, error: 'example' }),
+    [`${BASE}/alpha/billing/subscriptions`]: () => json(subscriptions)
+  })
+
+  const usage = await fetchCommandCodeUsage('user_test_key', fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.equal(usage.error, 'Command Code returned an error response')
+  assert.equal(usage.plan, null)
+  assert.deepEqual(usage.windows, [])
+  assert.equal(usage.creditsRemainingUsd, null)
+})
+
+test('reports a response that contains no usage data', async () => {
+  const { fetchImpl } = routes({
+    [`${BASE}/alpha/whoami`]: () => json(whoamiPersonal),
+    [`${BASE}/alpha/billing/credits`]: () =>
+      json({ credits: {}, windowLimits: { limited: false } }),
+    [`${BASE}/alpha/billing/subscriptions`]: () => json({ success: true, data: {} })
+  })
+
+  const usage = await fetchCommandCodeUsage('user_test_key', fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.equal(usage.error, 'Command Code returned an invalid response')
+  assert.equal(usage.plan, null)
+  assert.deepEqual(usage.windows, [])
+  assert.equal(usage.creditsRemainingUsd, null)
+})

@@ -127,3 +127,38 @@ test('reports a network failure', async () => {
   assert.equal(usage.configured, true)
   assert.equal(usage.error, 'OpenKodo request failed: boom')
 })
+
+test('does not expose the API key in a network error message', async () => {
+  const key = 'ok_live_FAKE\nLEAKME'
+  const fetchImpl: FetchLike = async () => {
+    throw new TypeError(`Headers.append: "Bearer ${key}" is an invalid header value.`)
+  }
+  const usage = await fetchOpenKodoUsage(key, fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.match(String(usage.error), /^OpenKodo request failed: /)
+  assert.ok(!String(usage.error).includes('LEAKME'))
+  assert.ok(!String(usage.error).includes('ok_live_FAKE'))
+})
+
+test('reports an explicit API failure response', async () => {
+  const { fetchImpl } = routes(() => json({ success: false, error: 'example' }))
+
+  const usage = await fetchOpenKodoUsage('ok_live_test_key', fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.equal(usage.error, 'OpenKodo returned an error response')
+  assert.equal(usage.plan, null)
+  assert.deepEqual(usage.windows, [])
+})
+
+test('reports a response without usage data as invalid', async () => {
+  const { fetchImpl } = routes(() => json({ plan: 'Go' }))
+
+  const usage = await fetchOpenKodoUsage('ok_live_test_key', fetchImpl, () => NOW)
+
+  assert.equal(usage.configured, true)
+  assert.equal(usage.error, 'OpenKodo returned an invalid response')
+  assert.equal(usage.plan, null)
+  assert.deepEqual(usage.windows, [])
+})

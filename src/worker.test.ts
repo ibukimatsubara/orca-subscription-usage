@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, assert, beforeEach, mockHost, mountWorker, test } from 'orca/testing'
 import type { FetchResponse } from './model'
 import * as main from './worker'
@@ -81,11 +81,16 @@ function statusUpdates(host: ReturnType<typeof mockHost>): StatusUpdate[] {
 
 let tempHome = ''
 const workers: { deactivate(): Promise<void> }[] = []
-const savedEnv = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
+const savedEnv = {
+  HOME: process.env.HOME,
+  USERPROFILE: process.env.USERPROFILE,
+  XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME
+}
 
 beforeEach(async () => {
   tempHome = await mkdtemp(join(tmpdir(), 'subscription-usage-test-'))
   process.env.HOME = tempHome
+  process.env.USERPROFILE = tempHome
   delete process.env.XDG_CONFIG_HOME
 })
 
@@ -98,10 +103,22 @@ afterEach(async () => {
   }
   if (savedEnv.HOME === undefined) delete process.env.HOME
   else process.env.HOME = savedEnv.HOME
+  if (savedEnv.USERPROFILE === undefined) delete process.env.USERPROFILE
+  else process.env.USERPROFILE = savedEnv.USERPROFILE
   if (savedEnv.XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
   else process.env.XDG_CONFIG_HOME = savedEnv.XDG_CONFIG_HOME
   await rm(tempHome, { recursive: true, force: true })
 })
+
+function openKodoConfigPath(): string {
+  if (process.platform === 'darwin') {
+    return join(tempHome, 'Library', 'Application Support', 'openkodo', 'config.json')
+  }
+  if (process.platform === 'win32') {
+    return join(tempHome, 'AppData', 'Roaming', 'openkodo', 'config.json')
+  }
+  return join(tempHome, '.config', 'openkodo', 'config.json')
+}
 
 async function writeCredentials(commandCode?: string, openKodo?: string): Promise<void> {
   if (commandCode !== undefined) {
@@ -112,11 +129,9 @@ async function writeCredentials(commandCode?: string, openKodo?: string): Promis
     )
   }
   if (openKodo !== undefined) {
-    await mkdir(join(tempHome, '.config', 'openkodo'), { recursive: true })
-    await writeFile(
-      join(tempHome, '.config', 'openkodo', 'config.json'),
-      JSON.stringify({ api_key: openKodo })
-    )
+    const configPath = openKodoConfigPath()
+    await mkdir(dirname(configPath), { recursive: true })
+    await writeFile(configPath, JSON.stringify({ api_key: openKodo }))
   }
 }
 
@@ -174,7 +189,7 @@ test('polls both providers on activation and updates the status bar and panel', 
 })
 
 test('keeps items hidden without credentials, then shows them after a login appears', async () => {
-  let scheduled: { fn: () => unknown; ms: number } | null = null
+  const scheduled: { current: { fn: () => unknown; ms: number } | null } = { current: null }
   let cleared = 0
   ;(globalThis as unknown as { setTimeout: unknown }).setTimeout = (
     fn: (...args: unknown[]) => unknown,
@@ -182,7 +197,7 @@ test('keeps items hidden without credentials, then shows them after a login appe
     ...args: unknown[]
   ) => {
     if (ms === 60_000) {
-      scheduled = { fn: () => fn(...args), ms }
+      scheduled.current = { fn: () => fn(...args), ms }
       return 111 as unknown as ReturnType<typeof setTimeout>
     }
     return realSetTimeout(fn as never, ms, ...(args as never[]))
@@ -211,14 +226,14 @@ test('keeps items hidden without credentials, then shows them after a login appe
     visible: false
   })
   assert.equal(fetchedBefore.length, 0)
-  await waitFor(() => scheduled !== null)
-  assert.equal(scheduled?.ms, 60_000)
+  await waitFor(() => scheduled.current !== null)
+  assert.equal(scheduled.current?.ms, 60_000)
 
   await writeCredentials('cc_test_key', 'ok_test_key')
   const f = fixtures()
   const fetchedAfter = installFetch((url) => routeFixture(url, f))
 
-  scheduled!.fn()
+  scheduled.current!.fn()
   await waitFor(() => statusUpdates(host).length >= 4)
   const commandCode = statusUpdates(host)
     .filter((update) => update.id === 'command-code')
@@ -304,4 +319,84 @@ test('does not wait for the network on activation and answers an empty snapshot 
   assert.equal(late.providers.length, 2)
   assert.equal(typeof late.updatedAt, 'number')
   assert.equal(fetched.length, 4)
+})
+
+test('refreshes when a panel asks after a login appears', async () => {
+  const fetchedBefore = installFetch(() => null)
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+  workers.push(worker)
+
+  await waitFor(() => statusUpdates(host).length >= 2)
+  assert.equal(fetchedBefore.length, 0)
+
+  await writeCredentials('cc_test_key', 'ok_test_key')
+  const f = fixtures()
+  const fetchedAfter = installFetch((url) => routeFixture(url, f))
+  await worker.request('usage.get')
+  await waitFor(
+    () => statusUpdates(host).filter((update) => update.visible === true).length >= 2
+  )
+  assert.equal(fetchedAfter.length, 4)
+  const after = await worker.request('usage.get')
+  assert.equal(after.providers.length, 2)
+  assert.equal(after.providers.every((provider) => provider.configured === true), true)
+})
+
+test('reports a provider that does not answer within the request timeout', async () => {
+  await writeCredentials('cc_test_key', 'ok_test_key')
+  const f = fixtures()
+  let nextTimer = 5000
+  const pending = new Map<number, () => void>()
+  ;(globalThis as unknown as { setTimeout: unknown }).setTimeout = (
+    fn: (...args: unknown[]) => unknown,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
+    if (ms === 15_000) {
+      const id = nextTimer++
+      pending.set(id, () => fn(...args))
+      return id as unknown as ReturnType<typeof setTimeout>
+    }
+    return realSetTimeout(fn as never, ms, ...(args as never[]))
+  }
+  ;(globalThis as unknown as { clearTimeout: unknown }).clearTimeout = (id: unknown) => {
+    if (typeof id === 'number' && pending.delete(id)) return
+    realClearTimeout(id as never)
+  }
+  const fetched = installFetch((url) => {
+    if (url === 'https://api.commandcode.ai/alpha/whoami?limits=1') {
+      return new Promise<FetchResponse>(() => undefined)
+    }
+    return routeFixture(url, f)
+  })
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+  workers.push(worker)
+
+  await waitFor(() => fetched.includes('https://api.openkodo.ai/api/plugin/usage'))
+  await new Promise<void>((resolve) => {
+    realSetTimeout(resolve, 0)
+  })
+  await waitFor(() => pending.size >= 1)
+  for (const fire of [...pending.values()]) fire()
+
+  await waitFor(
+    () => statusUpdates(host).filter((update) => update.visible === true).length >= 2
+  )
+  const commandCode = statusUpdates(host).filter((update) => update.id === 'command-code').at(-1)
+  assert.equal(commandCode?.visible, true)
+  assert.equal(commandCode?.text, 'Command Code: error')
+  assert.equal(commandCode?.tone, 'danger')
+  assert.equal(
+    commandCode?.tooltip,
+    'Command Code usage error: Command Code request failed: request timed out'
+  )
+  const openKodo = statusUpdates(host).filter((update) => update.id === 'openkodo').at(-1)
+  assert.equal(openKodo?.visible, true)
+  assert.equal(openKodo?.text, 'OpenKodo 5h 9% · 7d 39%')
+  const snapshot = await worker.request('usage.get')
+  assert.equal(snapshot.providers[0].error, 'Command Code request failed: request timed out')
+  assert.equal(snapshot.providers[1].error, null)
+  assert.equal(fetched.filter((url) => url.includes('/alpha/whoami')).length, 1)
 })

@@ -95,3 +95,47 @@ test('returns null keys when no credential file exists', async () => {
   const keys = await resolveApiKeys(sources({}))
   assert.deepEqual(keys, { commandCode: null, openKodo: null })
 })
+
+test('ignores Pi credentials that are shell commands or environment references', async () => {
+  const keys = await resolveApiKeys(
+    sources({
+      [`${HOME}/.pi/agent/auth.json`]: JSON.stringify({
+        'command-code': { type: 'api_key', key: '!op read op://vault/command-code' },
+        openkodo: { type: 'api_key', key: '$OPENKODO_API_KEY' }
+      })
+    })
+  )
+  assert.deepEqual(keys, { commandCode: null, openKodo: null })
+})
+
+test('ignores Pi credentials with embedded environment references', async () => {
+  const keys = await resolveApiKeys(
+    sources({
+      [`${HOME}/.pi/agent/auth.json`]: JSON.stringify({
+        'command-code': { type: 'api_key', key: 'sk-${COMMAND_CODE_KEY}' },
+        openkodo: { type: 'api_key', key: 'ok_live_$OPENKODO_KEY' }
+      })
+    })
+  )
+  assert.deepEqual(keys, { commandCode: null, openKodo: null })
+})
+
+test('does not read the Pi auth file when both CLI logins exist', async () => {
+  const reads: string[] = []
+  const files: Record<string, string> = {
+    [`${HOME}/.commandcode/auth.json`]: JSON.stringify({ apiKey: 'cc-cli-key' }),
+    [`${HOME}/.config/openkodo/config.json`]: JSON.stringify({ api_key: 'ok-cli-key' }),
+    [`${HOME}/.pi/agent/auth.json`]: JSON.stringify(piAuth)
+  }
+  const keys = await resolveApiKeys({
+    homeDir: HOME,
+    platform: 'linux',
+    xdgConfigHome: undefined,
+    readFile: async (path) => {
+      reads.push(path)
+      return files[path] ?? null
+    }
+  })
+  assert.deepEqual(keys, { commandCode: 'cc-cli-key', openKodo: 'ok-cli-key' })
+  assert.ok(!reads.includes(`${HOME}/.pi/agent/auth.json`))
+})

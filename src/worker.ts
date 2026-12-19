@@ -9,6 +9,7 @@ import { fetchCommandCodeUsage } from './providers/command-code'
 import { fetchOpenKodoUsage } from './providers/open-kodo'
 
 const POLL_MS = 60_000
+const REQUEST_TIMEOUT_MS = 15_000
 
 let api: OrcaWorkerApi | null = null
 let snapshot: UsageSnapshot | null = null
@@ -40,6 +41,44 @@ function unconfigured(id: ProviderId, name: string): ProviderUsage {
   }
 }
 
+function timedOut(id: ProviderId, name: string): ProviderUsage {
+  return {
+    id,
+    name,
+    configured: true,
+    error: `${name} request failed: request timed out`,
+    plan: null,
+    windows: [],
+    creditsRemainingUsd: null,
+    updatedAt: Date.now()
+  }
+}
+
+function withTimeout<T>(request: Promise<T>, onTimeout: () => T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const timeoutId = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve(onTimeout())
+    }, REQUEST_TIMEOUT_MS)
+    request.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeoutId)
+        resolve(value)
+      },
+      (error) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeoutId)
+        reject(error)
+      }
+    )
+  })
+}
+
 async function refresh(): Promise<void> {
   if (refreshing) return
   const orca = api
@@ -57,10 +96,16 @@ async function refresh(): Promise<void> {
     const [commandCode, openKodo] = await Promise.all([
       keys.commandCode === null
         ? Promise.resolve(unconfigured('command-code', 'Command Code'))
-        : fetchCommandCodeUsage(keys.commandCode, fetchImpl, () => Date.now()),
+        : withTimeout(
+            fetchCommandCodeUsage(keys.commandCode, fetchImpl, () => Date.now()),
+            () => timedOut('command-code', 'Command Code')
+          ),
       keys.openKodo === null
         ? Promise.resolve(unconfigured('openkodo', 'OpenKodo'))
-        : fetchOpenKodoUsage(keys.openKodo, fetchImpl, () => Date.now())
+        : withTimeout(
+            fetchOpenKodoUsage(keys.openKodo, fetchImpl, () => Date.now()),
+            () => timedOut('openkodo', 'OpenKodo')
+          )
     ])
 
     snapshot = { providers: [commandCode, openKodo], updatedAt: Date.now() }
@@ -92,10 +137,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     timer = null
   }
 
-  orca.panels.handle(
-    'usage.get',
-    async () => snapshot ?? { providers: [], updatedAt: null }
-  )
+  orca.panels.handle('usage.get', async () => {
+    if (
+      snapshot === null ||
+      snapshot.providers.some((provider) => !provider.configured)
+    ) {
+      void refresh()
+    }
+    return snapshot ?? { providers: [], updatedAt: null }
+  })
   void refresh()
   timer = setTimeout(tick, POLL_MS)
 }
