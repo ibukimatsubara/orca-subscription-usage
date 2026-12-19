@@ -62,6 +62,9 @@ The plugin has no key fields of its own. It reads existing logins, in this order
 
 On macOS the OpenKodo CLI stores its config at
 `~/Library/Application Support/openkodo/config.json`; the plugin checks that path too.
+Only literal `api_key` values are used from Pi's `auth.json`: entries whose `key` is a `!command`
+or contains a `$VAR` / `${VAR}` reference are skipped, because this plugin does not run commands or
+expand environment variables.
 
 Environment variables (`COMMAND_CODE_API_KEY`, `OPENKODO_API_KEY`) are **not** read: Orca starts
 plugin workers with a restricted environment that does not pass them through.
@@ -80,7 +83,8 @@ panel tells you to sign in. Nothing is sent to a provider until a credential is 
   bar and reset time for each window, the plan, and remaining credits for Command Code. If the
   worker cannot answer, the panel shows the reason and a **Retry** button.
 - **Refresh:** the worker polls every 60 seconds while the plugin is enabled and posts the new
-  snapshot to open panels.
+  snapshot to open panels. A request that does not answer within 15 seconds is reported as that
+  provider's error and does not hold up the other provider.
 
 ## Limitations
 
@@ -115,7 +119,9 @@ env HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" \
 
 `plugin check` and `plugin shot` start the real worker; the empty `HOME` above keeps them from
 reading your real credentials and calling provider APIs. The tests replace `HOME` and `fetch`
-themselves.
+themselves. On Windows, `os.homedir()` reads `USERPROFILE`, so point both `HOME` and `USERPROFILE`
+at the empty folder when running these commands. Opening the panel after signing in reads the new
+credential right away: `usage.get` starts a refresh when a provider had no credential.
 
 Screenshots of the panel without touching real data, settings or your sidebar:
 
