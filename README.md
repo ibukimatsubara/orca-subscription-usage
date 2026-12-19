@@ -76,7 +76,9 @@ panel tells you to sign in. Nothing is sent to a provider until a credential is 
 
 - **Status bar:** two left-aligned items (before Orca's own usage meters), each shaped like a usage
   meter: a provider icon and one percentage, the highest rounded usage across its windows (for
-  example `39%`). The item turns yellow at 75% and red at 90%. Click an item to expand both items
+  example `39%`). When a plan has no rolling windows, the item shows the remaining credit amount
+  instead (for example `$12.50`). The item turns yellow at 75% and red at 90%. Click an item to
+  expand both items
   to every window's percentage (for example `5h 9% · 7d 39% · month 21%`); click again to collapse
   them. Hover for plan, reset times and remaining credits. If a provider fails, its item shows
   `error` in red and the tooltip explains why.
