@@ -74,11 +74,12 @@ panel tells you to sign in. Nothing is sent to a provider until a credential is 
 
 ## What you see
 
-- **Status bar:** two left-aligned items (before Orca's own usage meters), for example
-  `Command Code 5h 12% · 7d 34%` and `OpenKodo 5h 9% · 7d 39%`. Percentages are rounded and show
-  the 5-hour and weekly windows. The item turns yellow at 75% and red at 90% on the highest window.
-  Hover for plan, reset times and remaining credits. If a provider fails, its item shows
-  `<name>: error` in red and the tooltip explains why.
+- **Status bar:** two left-aligned items (before Orca's own usage meters), each shaped like a usage
+  meter: a provider icon and one percentage, the highest rounded usage across its windows (for
+  example `39%`). The item turns yellow at 75% and red at 90%. Click an item to expand both items
+  to every window's percentage (for example `5h 9% · 7d 39% · month 21%`); click again to collapse
+  them. Hover for plan, reset times and remaining credits. If a provider fails, its item shows
+  `error` in red and the tooltip explains why.
 - **Panel:** **Subscription Usage** in the right sidebar shows one card per provider with a progress
   bar and reset time for each window, the plan, and remaining credits for Command Code. If the
   worker cannot answer, the panel shows the reason and a **Retry** button.
