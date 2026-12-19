@@ -111,22 +111,27 @@ No build step and no dependencies: Orca transpiles `src/*.ts(x)` when the plugin
 ```sh
 orca-ide plugin types .                 # write typings to .orca/types (gitignored)
 orca-ide plugin validate . --json       # manifest and file checks
-env HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" \
+EMPTY="$(mktemp -d)"
+env HOME="$EMPTY" USERPROFILE="$EMPTY" XDG_CONFIG_HOME="$EMPTY" \
   orca-ide plugin test . --json         # unit, worker and panel tests (hermetic)
-env HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" \
+env HOME="$EMPTY" USERPROFILE="$EMPTY" XDG_CONFIG_HOME="$EMPTY" \
   orca-ide plugin check . --json        # render every panel.check.ts scenario
 ```
 
 `plugin check` and `plugin shot` start the real worker; the empty `HOME` above keeps them from
 reading your real credentials and calling provider APIs. The tests replace `HOME` and `fetch`
-themselves. On Windows, `os.homedir()` reads `USERPROFILE`, so point both `HOME` and `USERPROFILE`
-at the empty folder when running these commands. Opening the panel after signing in reads the new
+themselves. On Windows, `os.homedir()` reads `USERPROFILE`; `plugin shot` also needs the running
+Orca's runtime file in its config folder. Opening the panel after signing in reads the new
 credential right away: `usage.get` starts a refresh when a provider had no credential.
 
-Screenshots of the panel without touching real data, settings or your sidebar:
+Screenshots of the panel without touching real data, settings or your sidebar (Orca's window must
+be hidden or minimized for `--scenario` shots):
 
 ```sh
-env HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" \
+EMPTY="$(mktemp -d)"
+mkdir -p "$EMPTY/orca"
+cp "${XDG_CONFIG_HOME:-$HOME/.config}/orca/orca-runtime.json" "$EMPTY/orca/"
+env HOME="$EMPTY" USERPROFILE="$EMPTY" XDG_CONFIG_HOME="$EMPTY" \
   orca-ide plugin shot . --scenario configured --out .orca/shots/panel.png
 ```
 
