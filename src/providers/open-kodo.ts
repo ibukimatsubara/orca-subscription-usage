@@ -3,6 +3,9 @@ import type { FetchLike, FetchResponse, ProviderUsage, UsageWindow } from '../mo
 const URL = 'https://api.openkodo.ai/api/plugin/usage'
 const PROVIDER_ID = 'openkodo' as const
 const PROVIDER_NAME = 'OpenKodo'
+// Monthly billing periods are at most 31 days. A period end further out is an annual subscription's
+// contract end, not the next monthly reset.
+const MAX_MONTHLY_PERIOD_MS = 32 * 86_400_000
 
 type JsonBody = Record<string, unknown>
 
@@ -98,7 +101,7 @@ function parseTimestamp(value: unknown): number | null {
 function addWindow(
   windows: UsageWindow[],
   usedValue: unknown,
-  resetValue: unknown,
+  resetsAt: number | null,
   id: UsageWindow['id'],
   label: string
 ): void {
@@ -107,7 +110,7 @@ function addWindow(
     id,
     label,
     usedPercent: clamp(usedValue, 0, 100),
-    resetsAt: parseTimestamp(resetValue)
+    resetsAt
   })
 }
 
@@ -121,9 +124,12 @@ export async function fetchOpenKodoUsage(
 
   const body = result.body
   const windows: UsageWindow[] = []
-  addWindow(windows, body.window_5h_used_pct, body.resets_5h_at, '5h', '5-hour')
-  addWindow(windows, body.window_7d_used_pct, body.resets_7d_at, 'weekly', 'Weekly')
-  addWindow(windows, body.plan_used_pct, body.period_end, 'monthly', 'Month')
+  addWindow(windows, body.window_5h_used_pct, parseTimestamp(body.resets_5h_at), '5h', '5-hour')
+  addWindow(windows, body.window_7d_used_pct, parseTimestamp(body.resets_7d_at), 'weekly', 'Weekly')
+  const periodEnd = parseTimestamp(body.period_end)
+  const monthlyReset =
+    periodEnd !== null && periodEnd - now() <= MAX_MONTHLY_PERIOD_MS ? periodEnd : null
+  addWindow(windows, body.plan_used_pct, monthlyReset, 'monthly', 'Month')
   if (windows.length === 0) {
     return failure(`${PROVIDER_NAME} returned an invalid response`, now)
   }

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "subscription-usage",
   "name": "Subscription Usage",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Show your Command Code and OpenKodo subscription usage in Orca's status bar and a sidebar panel.",
   "author": {
     "name": "ibukimatsubara",

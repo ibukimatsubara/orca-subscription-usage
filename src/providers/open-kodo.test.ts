@@ -14,7 +14,7 @@ const fixture = {
   window_7d_used_pct: 38.52,
   resets_5h_at: '2026-12-19T10:27:38Z',
   resets_7d_at: '2026-12-21T13:27:38Z',
-  period_end: '2027-01-07T13:27:38Z',
+  period_end: '2026-10-22T14:13:20Z',
   credits_remaining_micros: 78871669,
   credits_included_micros: 100000000,
   model_window: { model: 'deepseek-v4.1-flash-1214', used: 1383, limit: 12077 }
@@ -59,11 +59,42 @@ test('maps plan and three windows to provider usage', async () => {
       usedPercent: 38.52,
       resetsAt: Date.parse('2026-12-21T13:27:38Z')
     },
-    { id: 'monthly', label: 'Month', usedPercent: 21.12, resetsAt: Date.parse('2027-01-07T13:27:38Z') }
+    { id: 'monthly', label: 'Month', usedPercent: 21.12, resetsAt: Date.parse('2026-10-22T14:13:20Z') }
   ])
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, BASE)
   assert.equal(calls[0].headers.Authorization, 'Bearer ok_live_test_key')
+})
+
+test('hides the monthly reset when the plan period ends more than a month away', async () => {
+  const body = {
+    plan: 'Lite',
+    plan_used_pct: 1,
+    window_5h_used_pct: 14,
+    window_7d_used_pct: 6,
+    resets_5h_at: '2026-09-21T15:06:00Z',
+    resets_7d_at: '2026-09-27T08:00:00Z',
+    period_end: '2027-09-20T14:13:20Z'
+  }
+  const { fetchImpl } = routes(() => json(body))
+
+  const usage = await fetchOpenKodoUsage('ok_live_test_key', fetchImpl, () => NOW)
+
+  assert.deepEqual(usage.windows, [
+    {
+      id: '5h',
+      label: '5-hour',
+      usedPercent: 14,
+      resetsAt: Date.parse('2026-09-21T15:06:00Z')
+    },
+    {
+      id: 'weekly',
+      label: 'Weekly',
+      usedPercent: 6,
+      resetsAt: Date.parse('2026-09-27T08:00:00Z')
+    },
+    { id: 'monthly', label: 'Month', usedPercent: 1, resetsAt: null }
+  ])
 })
 
 test('skips missing percentages, clamps values and ignores an unreadable reset date', async () => {
