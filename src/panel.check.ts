@@ -41,6 +41,25 @@ function configured(): UsageSnapshot {
   }
 }
 
+function annual(): UsageSnapshot {
+  const base = configured()
+  return {
+    updatedAt,
+    providers: [
+      base.providers[0],
+      {
+        ...base.providers[1],
+        plan: 'Lite',
+        windows: [
+          { id: '5h', label: '5-hour', usedPercent: 14, resetsAt: updatedAt + 53 * 60_000 },
+          { id: 'weekly', label: 'Weekly', usedPercent: 6, resetsAt: updatedAt + 6 * 86_400_000 },
+          { id: 'monthly', label: 'Month', usedPercent: 1, resetsAt: null }
+        ]
+      }
+    ]
+  }
+}
+
 function unconfigured(): UsageSnapshot {
   return {
     updatedAt,
@@ -88,5 +107,6 @@ function failed(): UsageSnapshot {
 export default defineCheck({
   unconfigured: { requests: { 'usage.get': unconfigured() } },
   configured: { requests: { 'usage.get': configured() } },
+  annual: { requests: { 'usage.get': annual() } },
   failed: { requests: { 'usage.get': failed() } }
 })

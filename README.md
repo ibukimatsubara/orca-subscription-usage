@@ -100,6 +100,10 @@ panel tells you to sign in. Nothing is sent to a provider until a credential is 
 - **Command Code's endpoints are alpha.** `https://api.commandcode.ai/alpha/...` is what the
   Command Code CLI itself uses; it is not a documented, versioned API and may change without
   notice. If a route changes, the tooltip and panel show the error and polling keeps trying.
+- **OpenKodo's month reset is hidden on annual plans.** `GET /api/plugin/usage` reports only
+  `period_end`, which on an annual plan is the end of the paid year rather than the next monthly
+  reset. When `period_end` is more than a month away, the month window shows its percentage without
+  a reset time.
 - **Ollama Cloud is not supported yet.** Its session/weekly percentages are only available from the
   cookie-authenticated settings page (upstream Orca PRs
   [#37829](https://github.com/stablyai/orca/pull/37829) and
@@ -152,7 +156,7 @@ Live loop: `orca-ide plugin dev load .` (approval is printed on first load; re-r
 - `src/presentation.ts` — status-bar text, tone, tooltip and reset formatting.
 - `src/worker.ts` — polling, status-bar updates, `usage.get` handler.
 - `src/panel.tsx` — the **Subscription Usage** sidebar panel.
-- `src/panel.check.ts` — `plugin check` scenarios (unconfigured, configured, failed).
+- `src/panel.check.ts` — `plugin check` scenarios (unconfigured, configured, annual, failed).
 
 ## License
 
